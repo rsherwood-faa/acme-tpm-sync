@@ -22,6 +22,14 @@ public class ApplicationPropertyRepository {
     // User properties are stored in a JSON file, so we need a JSON mapper to read and write them. We use Jackson's JSON module for this.
     private static final JsonMapper JSON_MAPPER = Objects.requireNonNull(JsonMapper.builder().build());
 
+    /**
+     * Initialize the ApplicationPropertyRepository by loading the base properties from the acmetpm.toml file, 
+     * the platform properties from the propsWindows.toml or propsLinux.toml file, and the user properties from the userProperties.json file. 
+     * The user properties are merged with the base and platform properties, with base/platform properties taking precedence.
+     * 
+     * @param os
+     * @throws AcmeTpmException
+     */
     public ApplicationPropertyRepository(PlatformHelper.OS os) throws AcmeTpmException {
         os = Objects.requireNonNull(os, "OS cannot be null");
 
@@ -39,6 +47,10 @@ public class ApplicationPropertyRepository {
         applicationProperties = Objects.requireNonNull(TOML_MAPPER.treeToValue(mergedProps, ApplicationProperties.class));
     }
 
+    /**
+     * "Loads" the application properties from the repository. In this case, it simply returns the in-memory applicationProperties object.
+     * @return
+     */
     public ApplicationProperties load() {
         return applicationProperties;
     }
