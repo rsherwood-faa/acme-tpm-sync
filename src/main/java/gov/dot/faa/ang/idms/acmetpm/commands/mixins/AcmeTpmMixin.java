@@ -1,4 +1,4 @@
-package gov.dot.faa.ang.idms.acmetpm.mixins;
+package gov.dot.faa.ang.idms.acmetpm.commands.mixins;
 
 import module java.base;
 

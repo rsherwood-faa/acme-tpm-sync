@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 
 import gov.dot.faa.ang.idms.acmetpm.acmeproviders.IdmsAcmeProvider;
 import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties;
+import gov.dot.faa.ang.idms.acmetpm.config.ApplicationPropertyRepository;
 import gov.dot.faa.ang.idms.acmetpm.config.DomainTracker;
 import gov.dot.faa.ang.idms.acmetpm.crypto.CertificateUtility;
 import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider;
@@ -36,6 +37,7 @@ import gov.dot.faa.ang.idms.acmetpm.webserver.apache.ApacheChallengePublisher;
  * @author robert.sherwood@credentive.com
  */
 public class AcmeTpm {
+    private static ApplicationPropertyRepository applicationPropertyRepo;
     private static ApplicationProperties applicationProperties;
     private TpmProvider tpmProvider;
     private CertificateUtility certUtility;
@@ -45,10 +47,9 @@ public class AcmeTpm {
     private ApacheConfigReader apacheConfig;
     private List<DomainTracker> managedDomains;
 
-    public enum OS {Windows, Linux}
-    public OS os;
 
     private static final Logger logger = LoggerFactory.getLogger(AcmeTpm.class);
+    private static PlatformHelper.OS os;
 
     /**
      * Minimal construct for AcmeTtp. Call initialize() to finish
@@ -56,18 +57,15 @@ public class AcmeTpm {
      * @throws AcmeTpmException
      */
     public AcmeTpm() throws AcmeTpmException {
-        // Figure out what we're Running on
-        var osStr = System.getProperty("os.name").toLowerCase();
-        if (osStr.contains("win")) {
-            os = OS.Windows;
-        } else if (osStr.contains("linux")) {
-            os = OS.Linux;
-        } else {
-            throw new AcmeTpmException("Not running on Windows or Linux");
-        }
+        // Get the platorm (windows or linux)
+        os = PlatformHelper.getOS();
+        
+        // Initialize the property repository and load the properties
+        applicationPropertyRepo = new ApplicationPropertyRepository(os);
+
         // Load the property object
-        logger.debug("Loading Properties");
-        applicationProperties = ApplicationProperties.cheeseIt(); // TODO: FIX!
+        logger.debug("Getting Properties");
+        applicationProperties = applicationPropertyRepo.load();
 
         // Initialize the managed Domain Lists and fetch from local configuration store
         // TODO: This should be loaded from an on disk serialized record.
@@ -77,19 +75,19 @@ public class AcmeTpm {
         // Load the TPM Keystore
         // TODO: If the tokenpassword is missing, prompt the user, or generate and store a random one.
         logger.debug("loading Keystore");        
-        tpmProvider = new TpmProvider(applicationProperties.keystore());
+        tpmProvider = new TpmProvider(applicationProperties.keystore(), os);
 
         logger.debug("Loading tracked orders");
     }
 
     public AcmeTpm(@NonNull String email) throws AcmeTpmException {
-        // Load the property object
-        logger.debug("Loading Properties");
-        applicationProperties = ApplicationProperties.cheeseIt(); // TODO: FIX!
+        // Call the default constructor to initialize the properties and TPM provider
+        this();
 
         // If the email Optional is empty, update the property with a new value
         if (applicationProperties.acme().accountEmail().isEmpty()) {
             applicationProperties = applicationProperties.withNewAccountEmail(email);
+            applicationPropertyRepo.save(applicationProperties);
         } else {
             // Otherwise, if the email matches what we provided, just ignore it. 
             // If it exists and is different, throw an error.
