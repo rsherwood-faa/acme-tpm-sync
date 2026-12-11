@@ -8,7 +8,7 @@ import module java.base;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import gov.dot.faa.ang.idms.acmetpm.PlatformLibraryLoader;
+import gov.dot.faa.ang.idms.acmetpm.PlatformHelper;
 import gov.dot.faa.ang.idms.acmetpm.webserver.IisWebServerBridge;
 import gov.dot.faa.ang.idms.acmetpm.webserver.IisWebServerBridge.SiteConfig;
 
@@ -20,7 +20,7 @@ public class IisConfigReader {
             throw new UnsupportedOperationException("This function can only be called on Windows.");
         }
         
-        var tmpDllPath = PlatformLibraryLoader.loadPlatformLibrary();
+        var tmpDllPath = PlatformHelper.loadPlatformLibrary();
         logger.info("Reading IIS configuration using native library at {}", tmpDllPath);
 
         try (var arena = Arena.ofConfined()) {

@@ -36,13 +36,12 @@ public final class PkcsTpmKeyStore implements TpmKeyStore {
      * @param tokenPassword The user PIN or password to unlock the token.
      * @throws AcmeTpmException
      */
-    public PkcsTpmKeyStore(Optional<PkcsKeyStoreProperties> pkcs) throws AcmeTpmException {
+    public PkcsTpmKeyStore(PkcsKeyStoreProperties pkcsProps) throws AcmeTpmException {
         try {
             logger.debug("Called Pkcs11TpmProvider()");
 
             logger.debug("Checking passed parameters");
 
-            pkcsProps = pkcs.orElseThrow(() -> new AcmeTpmException("Empty Optional<PkcsKeyStoreProperties> passed to initializer."));
 
             logger.debug("Loading BouncyCastle Provider");
 

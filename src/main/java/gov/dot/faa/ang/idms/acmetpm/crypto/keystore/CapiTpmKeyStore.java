@@ -6,7 +6,7 @@ import java.util.prefs.Preferences;
 
 import org.slf4j.*;
 
-import gov.dot.faa.ang.idms.acmetpm.PlatformLibraryLoader;
+import gov.dot.faa.ang.idms.acmetpm.PlatformHelper;
 import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.CryptoProperties;
 import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.KeyStoreProperties.CapiKeyStoreProperties;
 import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider.KeyInformation;
@@ -20,7 +20,7 @@ public final class CapiTpmKeyStore implements TpmKeyStore {
     private final KeyStore tpmKeystore;
     private static Path tmpDllPath;
 
-    public CapiTpmKeyStore(Optional<CapiKeyStoreProperties> capi) throws AcmeTpmException {
+    public CapiTpmKeyStore(CapiKeyStoreProperties capi) throws AcmeTpmException {
         try {
             if (isAdministrator()) {
                 tpmKeystore = KeyStore.getInstance("Windows-MY-LOCALMACHINE", "SunMSCAPI"); // Machine store
@@ -38,7 +38,7 @@ public final class CapiTpmKeyStore implements TpmKeyStore {
             throw new AcmeTpmException("CAPI key generation only works on windows.");
         }
         try {
-            tmpDllPath = PlatformLibraryLoader.loadPlatformLibrary();
+            tmpDllPath = PlatformHelper.loadPlatformLibrary();
         } catch (IOException e) {
             throw new AcmeTpmException(e.getMessage());
         }

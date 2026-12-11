@@ -9,6 +9,7 @@ import java.security.cert.CertificateException;
 import org.slf4j.*;
 
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
+import gov.dot.faa.ang.idms.acmetpm.PlatformHelper;
 import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.CryptoProperties;
 import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.KeyStoreProperties;
 import gov.dot.faa.ang.idms.acmetpm.crypto.keystore.*;
@@ -25,15 +26,15 @@ public class TpmProvider {
     // see https://httpd.apache.org/docs/current/mod/mod_ssl.html#sslcertificatefile
     ) {}
 
-    public TpmProvider(KeyStoreProperties keystoreProps) throws AcmeTpmException {
+    public TpmProvider(KeyStoreProperties keystoreProps, PlatformHelper.OS os) throws AcmeTpmException {
         TpmProvider.keyStoreProps = keystoreProps;
-        if (System.getProperty("os.name").startsWith("Windows")) {
+        if (os == PlatformHelper.OS.Windows && keystoreProps.platformKeyStore() instanceof KeyStoreProperties.CapiKeyStoreProperties capiKeyStoreProps) {
             // On windows, we ignore the password and the jcaConfigFile, since the CAPI keystore is used and the user must be logged in to access it.
-            TpmProvider.tpmKeyStore = new CapiTpmKeyStore(keystoreProps.capi());
-        } else if (System.getProperty("os.name").startsWith("Linux")) {
-            TpmProvider.tpmKeyStore = new PkcsTpmKeyStore(keystoreProps.pkcs());
+            TpmProvider.tpmKeyStore = new CapiTpmKeyStore(capiKeyStoreProps);
+        } else if (os == PlatformHelper.OS.Linux && keystoreProps.platformKeyStore() instanceof KeyStoreProperties.PkcsKeyStoreProperties pkcsKeyStoreProps) {
+            TpmProvider.tpmKeyStore = new PkcsTpmKeyStore(pkcsKeyStoreProps);
         } else {
-            throw new AcmeTpmException("Unsupported operating system: " + System.getProperty("os.name"));
+            throw new AcmeTpmException("Mismatch between OS and keystore configuration.");
         }
     }
 
