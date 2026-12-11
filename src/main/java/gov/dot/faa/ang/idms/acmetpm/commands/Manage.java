@@ -1,7 +1,7 @@
 package gov.dot.faa.ang.idms.acmetpm.commands;
 
 import gov.dot.faa.ang.idms.acmetpm.Main;
-import gov.dot.faa.ang.idms.acmetpm.mixins.LoggingMixin;
+import gov.dot.faa.ang.idms.acmetpm.commands.mixins.LoggingMixin;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;

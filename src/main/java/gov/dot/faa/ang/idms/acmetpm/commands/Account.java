@@ -7,7 +7,7 @@ import org.jspecify.annotations.NonNull;
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpm;
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
 import gov.dot.faa.ang.idms.acmetpm.Main;
-import gov.dot.faa.ang.idms.acmetpm.mixins.LoggingMixin;
+import gov.dot.faa.ang.idms.acmetpm.commands.mixins.LoggingMixin;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;

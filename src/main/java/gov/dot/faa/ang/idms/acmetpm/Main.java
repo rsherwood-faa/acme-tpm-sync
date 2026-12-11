@@ -5,7 +5,7 @@ import module java.base;
 import gov.dot.faa.ang.idms.acmetpm.commands.Account;
 import gov.dot.faa.ang.idms.acmetpm.commands.Domain;
 import gov.dot.faa.ang.idms.acmetpm.commands.Manage;
-import gov.dot.faa.ang.idms.acmetpm.mixins.LoggingMixin;
+import gov.dot.faa.ang.idms.acmetpm.commands.mixins.LoggingMixin;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;
