@@ -2,10 +2,10 @@ package gov.dot.faa.ang.idms.acmetpm;
 
 import module java.base;
 
+import gov.dot.faa.ang.idms.acmetpm.commands.Account;
+import gov.dot.faa.ang.idms.acmetpm.commands.Domain;
+import gov.dot.faa.ang.idms.acmetpm.commands.Manage;
 import gov.dot.faa.ang.idms.acmetpm.mixins.LoggingMixin;
-import gov.dot.faa.ang.idms.commands.Account;
-import gov.dot.faa.ang.idms.commands.Domain;
-import gov.dot.faa.ang.idms.commands.Manage;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;

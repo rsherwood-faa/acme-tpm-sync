@@ -1,4 +1,4 @@
-package gov.dot.faa.ang.idms.commands;
+package gov.dot.faa.ang.idms.acmetpm.commands;
 
 import gov.dot.faa.ang.idms.acmetpm.Main;
 import gov.dot.faa.ang.idms.acmetpm.mixins.LoggingMixin;
