@@ -23,10 +23,11 @@ import gov.dot.faa.ang.idms.acmetpm.acmeproviders.IdmsAcmeProvider;
 import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties;
 import gov.dot.faa.ang.idms.acmetpm.config.ApplicationPropertyRepository;
 import gov.dot.faa.ang.idms.acmetpm.config.DomainTracker;
+import gov.dot.faa.ang.idms.acmetpm.config.DomainTrackerRepository;
 import gov.dot.faa.ang.idms.acmetpm.crypto.CertificateUtility;
 import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider;
 import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider.KeyInformation;
-import gov.dot.faa.ang.idms.acmetpm.webserver.apache.ApacheChallengePublisher;
+import gov.dot.faa.ang.idms.acmetpm.webserver.ChallengePublisher;
 
 /**
  * Wraps calls to the EJBCA ACME API, leveraging TPM Backed private keys and
@@ -36,7 +37,6 @@ import gov.dot.faa.ang.idms.acmetpm.webserver.apache.ApacheChallengePublisher;
  * @author robert.sherwood@credentive.com
  */
 public class AcmeTpm {
-    private static ApplicationPropertyRepository applicationPropertyRepo;
     private static ApplicationProperties applicationProperties;
     private TpmProvider tpmProvider;
     private CertificateUtility certUtility;
@@ -50,7 +50,7 @@ public class AcmeTpm {
     private static PlatformHelper.OS os;
 
     /**
-     * Minimal construct for AcmeTtp. Call initialize() to finish
+     * Constructor for AcmeTPM. Assumes that all properties are in place and ready to go.
      * 
      * @throws AcmeTpmException
      */
@@ -59,16 +59,12 @@ public class AcmeTpm {
         os = PlatformHelper.getOS();
         
         // Initialize the property repository and load the properties
-        applicationPropertyRepo = new ApplicationPropertyRepository(os);
-
-        // Load the property object
         logger.debug("Getting Properties");
-        applicationProperties = applicationPropertyRepo.load();
+        applicationProperties = new ApplicationPropertyRepository(os).load();
 
         // Initialize the managed Domain Lists and fetch from local configuration store
-        // TODO: This should be loaded from an on disk serialized record.
         logger.debug("Loading managed domain list.");
-        managedDomains = List.of();
+        managedDomains = new DomainTrackerRepository().load();
 
         // Load the TPM Keystore
         // TODO: If the tokenpassword is missing, prompt the user, or generate and store a random one.
@@ -78,20 +74,31 @@ public class AcmeTpm {
         logger.debug("Loading tracked orders");
     }
 
+    /**
+     * Constructor that accepts an email argument. This is needed to bootstrap the account, since the email
+     * needs to be there for an account to be set up. This should only be called by the initial configuration 
+     * code.
+     * @param email
+     * @throws AcmeTpmException
+     */
     public AcmeTpm(@NonNull String email) throws AcmeTpmException {
         // Call the default constructor to initialize the properties and TPM provider
         this();
 
         // If the email Optional is empty, update the property with a new value
         if (applicationProperties.acme().accountEmail().isEmpty()) {
+            logger.debug("Updating properties with new email");
             applicationProperties = applicationProperties.withNewAccountEmail(email);
-            applicationPropertyRepo.save(applicationProperties);
+            logger.debug("Saving updated Properties");
+            ApplicationPropertyRepository.save(applicationProperties);
         } else {
             // Otherwise, if the email matches what we provided, just ignore it. 
             // If it exists and is different, throw an error.
+            logger.debug("Email account already exists - checking if it is the same.");
             applicationProperties.acme().accountEmail()
                 .filter(email::equalsIgnoreCase) // The value is present and matches the current email.
                 .orElseThrow(() -> new AcmeTpmException("A value was provided but doesn't match the current value."));
+                //TODO: There should be a "--force" option that overwrites the current value.
         }
     }
 
@@ -121,41 +128,15 @@ public class AcmeTpm {
         logger.debug("Getting the Acme UserAccount");
         // Get the account
         acmeUserAccount = getUserAccount();
-
-        logger.debug("Reading the Apache Configuration");
-        // Read the apache configuration
-        // apacheConfig = new ApacheConfigAugeas(); TODO: FIx this
     }
 
-    public void setAccountID() throws AcmeTpmException {
-
-    }
+    // TODO: Delete if we don't need it.
+    // public void setAccountID() throws AcmeTpmException {
+    // }
 
     public List<DomainTracker> listManagedDomains() throws AcmeTpmException {
         return managedDomains;
     }
-
-    /**
-     * Returns a list of virtual Hosts configured in Apache, to help adminsistrators
-     * identify the
-     * domains to request
-     * 
-     * @return a Map with a key of the vhost domain, and a value of the
-     *         DocumentRoot, Private Key
-     *         and Certificate Locations.
-     * @throws AcmeTpmException
-     */
-    // public HashMap<String, HashMap<String, String>> listApacheVirtualHosts() throws AcmeTpmException {
-    //     HashMap<String, HashMap<String, String>> apacheVhosts = new HashMap<>();
-    //     for (String vhost : apacheConfig.getHostnames()) {
-    //         HashMap<String, String> vhostConfig = new HashMap<>();
-    //         vhostConfig.put("Document Root", apacheConfig.getDocumentRootforHostname(vhost));
-    //         vhostConfig.put("Private Key Location", apacheConfig.getKeyLocationForHostname(vhost));
-    //         vhostConfig.put("Certificate Location", apacheConfig.getCertLocationForHostname(vhost));
-    //         apacheVhosts.put(vhost, vhostConfig);
-    //     }
-    //     return apacheVhosts;
-    // }
 
     /**
      * Get information about outstanding orders, and return the information as
@@ -651,7 +632,7 @@ public class AcmeTpm {
         String authorization = challenge.getAuthorization();
 
         Path authorizationResourcePath = Path.of("apacheConfig.getDocumentRootforHostname(domain)");
-        ApacheChallengePublisher.createAuthzFile(authorizationResourcePath, token, authorization);
+        ChallengePublisher.createAuthzFile(authorizationResourcePath, token, authorization);
         responseStrings.add("     Wrote token file to " + authorizationResourcePath.toString());
 
         try {

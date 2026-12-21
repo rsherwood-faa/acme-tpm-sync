@@ -12,7 +12,7 @@ import tools.jackson.dataformat.toml.TomlMapper;
 
 public class ApplicationPropertyRepository {
     private static ApplicationProperties applicationProperties;
-    private static PlatformHelper.OS os;
+    private static Path userProfilePath;
 
     // Initialize the static Properties as empty json nodes.
     private static JsonNode basePropertiesJson = Objects.requireNonNull(JsonNodeFactory.instance.objectNode());
@@ -34,7 +34,8 @@ public class ApplicationPropertyRepository {
         os = Objects.requireNonNull(os, "OS cannot be null");
 
         basePropertiesJson = Objects.requireNonNull(TOML_MAPPER.readerForUpdating(readBaseToml()).readValue(readPlatformToml(os)));
-        userPropertiesJson = getUserProperties(os);
+        userProfilePath = PlatformHelper.getUserFilePath("application.json");
+        userPropertiesJson = getUserProperties();
 
         JsonNode mergedProps = basePropertiesJson;
         if (userPropertiesJson == null || userPropertiesJson.isNull()) {
@@ -106,10 +107,9 @@ public class ApplicationPropertyRepository {
      * @return
      * @throws AcmeTpmException
      */
-    private static JsonNode getUserProperties(PlatformHelper.OS os) throws AcmeTpmException {
-        var userPropsPath = getUserPropertiesPath(os);
-        try (var userPropsReader = Files.newBufferedReader(userPropsPath)) {
-            if (TOML_MAPPER.readTree(userPropsReader) instanceof JsonNode userJsonNode 
+    private JsonNode getUserProperties() throws AcmeTpmException {
+        try (var userPropsReader = Files.newBufferedReader(userProfilePath)) {
+            if (JSON_MAPPER.readTree(userPropsReader) instanceof JsonNode userJsonNode 
                 && !userJsonNode.isNull()) 
             {
                 return userJsonNode;
@@ -118,7 +118,7 @@ public class ApplicationPropertyRepository {
             }
         } catch (IOException | JacksonException e) {
             throw new AcmeTpmException(
-                    "Unable to build user properties from " + userPropsPath + ": " + e.getMessage());
+                    "Unable to build user properties from " + userProfilePath + ": " + e.getMessage());
         }
 
     }
@@ -130,12 +130,12 @@ public class ApplicationPropertyRepository {
      * @param newProps the new ApplicationProperties to save to the user properties file.
      * @throws AcmeTpmException
      */
-    public void save(ApplicationProperties newProps) throws AcmeTpmException {
+    public static void save(ApplicationProperties newProps) throws AcmeTpmException {
         Objects.requireNonNull(newProps, "newProps cannot be null");
 
         // Only write the file if user properties are different from the initialized value
         if (!newProps.equals(applicationProperties)) {
-            try (var writer = Files.newBufferedWriter(getUserPropertiesPath(os))) {
+            try (var writer = Files.newBufferedWriter(userProfilePath)) {
                 // write the user properties to the user properties file in JSON format, since that's what we read them in as.
                 JSON_MAPPER.writeValue(writer, userPropertiesJson);
 
@@ -145,33 +145,5 @@ public class ApplicationPropertyRepository {
                 throw new AcmeTpmException("Unable to write user properties file: " + e.getMessage());
             }
         };
-    }
-
-    /**
-     * @param os
-     * @return
-     * @throws AcmeTpmException
-     */
-    private static Path getUserPropertiesPath(PlatformHelper.OS os) throws AcmeTpmException {
-        // Get the default location for the user properties file, which is in the user's home directory under .acmetpm/userProperties.json
-        var homePath = PlatformHelper.getHomePath(os).resolve(".acmetpm").resolve("userProperties.json");
-        Objects.requireNonNull(homePath, "User properties path cannot be null");
-
-        // If the path exists but is not a regular file, throw an exception
-        if (Files.exists(homePath) && !Files.isRegularFile(homePath)) {
-            throw new AcmeTpmException("User properties path exists but is not a regular file: " + homePath);
-        }
-
-        // if the file doesn't exist, create it.
-        if (!Files.exists(homePath)) {
-            try {
-                Files.createDirectories(homePath.getParent());
-                Files.createFile(homePath);
-            } catch (IOException e) {
-                throw new AcmeTpmException("Unable to create user properties file at: " + homePath + ": " + e.getMessage());
-            }
-        }
-        
-        return homePath;
     }
 }

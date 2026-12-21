@@ -24,24 +24,6 @@ public class PlatformHelper {
         }
     }
 
-    public static Path getHomePath(OS os) throws AcmeTpmException {
-        String homePathStr;
-        if (os == OS.Windows) {
-            homePathStr = System.getenv("APPDATA");
-            if (homePathStr == null) {
-                throw new AcmeTpmException("APPDATA environment variable not set on Windows");
-            }
-        } else if (os == OS.Linux) {
-            homePathStr = System.getenv("HOME");
-            if (homePathStr == null) {
-                throw new AcmeTpmException("HOME environment variable not set on Linux");
-            }
-        } else {
-            throw new AcmeTpmException("Unsupported OS: " + os);
-        }
-        return Paths.get(homePathStr);
-    }
-
     public static Path loadPlatformLibrary() throws IOException {
         if (System.getProperty("os.name").toLowerCase().contains("win")) {
             return createTmpDllPath();
@@ -74,5 +56,51 @@ public class PlatformHelper {
     }
 
 
+    /**
+     * This function takes a String representing a filename, and returns a Path representing the location of the file in the platform specific
+     * "home" directory for the user. It's used by classes that write their state like Propertes and DomainTracker
+     * @param filename
+     * @return
+     * @throws AcmeTpmException
+     */
+    public static Path getUserFilePath(String filename) throws AcmeTpmException {
+        // Get the default location for the user properties file, which is in the user's home directory under .acmetpm/userProperties.json
+        var homePath = PlatformHelper.getHomePath(os).resolve(".acmetpm").resolve(filename);
+        Objects.requireNonNull(homePath, "User properties path cannot be null");
 
+        // If the path exists but is not a regular file, throw an exception
+        if (Files.exists(homePath) && !Files.isRegularFile(homePath)) {
+            throw new AcmeTpmException("User properties path exists but is not a regular file: " + homePath);
+        }
+
+        // if the file doesn't exist, create it.
+        if (!Files.exists(homePath)) {
+            try {
+                Files.createDirectories(homePath.getParent());
+                Files.createFile(homePath);
+            } catch (IOException e) {
+                throw new AcmeTpmException("Unable to create user properties file at: " + homePath + ": " + e.getMessage());
+            }
+        }
+        
+        return homePath;
+    }
+
+    private static Path getHomePath(OS os) throws AcmeTpmException {
+        String homePathStr;
+        if (os == OS.Windows) {
+            homePathStr = System.getenv("APPDATA");
+            if (homePathStr == null) {
+                throw new AcmeTpmException("APPDATA environment variable not set on Windows");
+            }
+        } else if (os == OS.Linux) {
+            homePathStr = System.getenv("HOME");
+            if (homePathStr == null) {
+                throw new AcmeTpmException("HOME environment variable not set on Linux");
+            }
+        } else {
+            throw new AcmeTpmException("Unsupported OS: " + os);
+        }
+        return Paths.get(homePathStr);
+    }
 }

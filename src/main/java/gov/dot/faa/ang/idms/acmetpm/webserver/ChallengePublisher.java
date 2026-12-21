@@ -1,11 +1,6 @@
-package gov.dot.faa.ang.idms.acmetpm.webserver.apache;
+package gov.dot.faa.ang.idms.acmetpm.webserver;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
-import java.util.Set;
+import module java.base;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,11 +10,9 @@ import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
 /**
  * ApacheHTTPAuthz is responsible for creating a file to support HTTP Authorization for an ACME Challenge
  */
-public final class ApacheChallengePublisher {
-    static Logger logger = LoggerFactory.getLogger(ApacheChallengePublisher.class);
-
-    private static final Path challengePath = Path.of(".well-known", "acme-challenge");
-
+public final class ChallengePublisher {
+    static Logger logger = LoggerFactory.getLogger(ChallengePublisher.class);
+    static final Path challengePath = Path.of(".well-known", "acme-challenge");
     static final Set<PosixFilePermission> RW_R_R_PERMISSION = PosixFilePermissions.fromString("rw-r--r--");
 
     /**

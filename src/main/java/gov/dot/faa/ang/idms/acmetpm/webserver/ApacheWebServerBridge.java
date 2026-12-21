@@ -5,7 +5,6 @@ import module java.base;
 import com.stackify.apache.ConfigNode;
 
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
-import gov.dot.faa.ang.idms.acmetpm.webserver.apache.ApacheChallengePublisher;
 import gov.dot.faa.ang.idms.acmetpm.webserver.apache.ApacheConfigManager;
 
 /**
@@ -13,7 +12,7 @@ import gov.dot.faa.ang.idms.acmetpm.webserver.apache.ApacheConfigManager;
  */
 public final class ApacheWebServerBridge implements WebServerBridge {
     private static ApacheConfigManager configStackify;
-    private ApacheChallengePublisher challengePublisher = new ApacheChallengePublisher();
+    private static ArrayList<VirtualHost> vHosts = new ArrayList<>();
 
     public record VirtualHost(
         Path configFile,
@@ -21,20 +20,19 @@ public final class ApacheWebServerBridge implements WebServerBridge {
         boolean sslEnabled,
         Optional<String> sslCertificateLocation,
         Optional<String> sslPrivateKeyLocation,
-        String documentRoot) {}
+        Path documentRoot) {}
 
 
     public static List<VirtualHost> getVhosts(ApacheConfigManager config) throws AcmeTpmException {
-        ArrayList<VirtualHost> vHostList = new ArrayList<>();
         for (var fileConfig : configStackify.fileConfigs) {
             for (var configNode : fileConfig.configNodes()) {
                 if (configNode.getName().equals("VirtualHost")) {
-                    vHostList.add(getVHostConfig(fileConfig.filePath(), configNode));
+                    vHosts.add(getVHostConfig(fileConfig.filePath(), configNode));
                 }
             }
         }
 
-        return vHostList;
+        return vHosts;
 
     }
 
@@ -47,7 +45,7 @@ public final class ApacheWebServerBridge implements WebServerBridge {
         var sslEnabled = false;
         Optional<String> sslCertLocation = Optional.empty();
         Optional<String> sslKeyLocation = Optional.empty();
-        String docRoot = "";
+        var docRoot = Path.of("");
 
         for (var node: configNode.getChildren()) {
             if (node.getName().equals("SSLEngine") && node.getContent().equals("On")) {
@@ -57,13 +55,23 @@ public final class ApacheWebServerBridge implements WebServerBridge {
             } else if (node.getName().equals("SSLCertificateKeyFile")) {
                 sslKeyLocation = Optional.of(node.getContent());
             } else if (node.getName().equals("DocumentRoot")) {
-                docRoot = node.getContent();
+                docRoot = Path.of(node.getContent());
             }
         }
 
         return new VirtualHost(configFilePath, vHostName, sslEnabled, sslCertLocation, sslKeyLocation, docRoot);
-
     }
 
-    
+    public static void PublishChallenge(String siteID, String token, String authorization) throws AcmeTpmException {
+        for (var vHost: vHosts.stream().filter(vHost -> vHost.vHostName().equals(siteID)).toList()){
+            ChallengePublisher.createAuthzFile(vHost.documentRoot(), token, authorization);
+        }
+    }
+
+    public static void CleanupChallenge(String siteID, String token) throws AcmeTpmException {
+        for (var vHost: vHosts.stream().filter(vHost -> vHost.vHostName().equals(siteID)).toList()){
+            ChallengePublisher.deleteAuthzFile(vHost.documentRoot(), token);
+        }
+        
+    }
 }
