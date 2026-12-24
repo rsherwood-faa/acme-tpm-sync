@@ -30,7 +30,7 @@ public class IisConfigReaderTest {
             assertNotNull(jsonStream, "Test JSON fixture should be available.");
 
             var json = new String(jsonStream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            var siteConfigs = IisWebServerBridge.getSiteConfig(json);
+            var siteConfigs = new IisWebServerBridge().getConfigRecords();
 
             var bindings = siteConfigs.stream().flatMap(siteconfig -> siteconfig.bindings().stream()).distinct().collect(Collectors.toList());
 

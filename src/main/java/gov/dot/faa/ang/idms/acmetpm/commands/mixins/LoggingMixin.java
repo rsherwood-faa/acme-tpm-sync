@@ -11,6 +11,7 @@ import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.ParseResult;
+import picocli.CommandLine.ScopeType;
 import picocli.CommandLine.Spec;
 
 import static picocli.CommandLine.Spec.Target.MIXEE;
@@ -20,8 +21,6 @@ import static picocli.CommandLine.Spec.Target.MIXEE;
 
  */
 public class LoggingMixin {
-    private Logger mixeeLogger;
-
     /**
      * This mixin is able to climb the command hierarchy because the
      * {@code @Spec(Target.MIXEE)}-annotated field gets a reference to the command where it is used.
@@ -38,14 +37,14 @@ public class LoggingMixin {
     // that will take the verbosity level that we stored in the top-level command's LoggingMixin
     // to configure Log4j2 before executing the command that the user specified.
     private static LoggingMixin getTopLevelCommandLoggingMixin(CommandSpec commandSpec) {
-        return ((Main) commandSpec.root().userObject()).logger;
+        return ((Main) commandSpec.root().userObject()).loggingMixin;
     }
 
     /**
      * Sets the specified verbosity on the LoggingMixin of the top-level command.
      * @param verbosity the new verbosity value
      */
-    @Option(names = {"--debug"}, description = {"Set Log level to DEBUG"})
+    @Option(names = {"--debug"}, description = {"Set Log level to DEBUG"}, scope = ScopeType.INHERIT)
     public boolean debug = false;
 
     /**
@@ -83,27 +82,5 @@ public class LoggingMixin {
         }
 
         System.setProperties(props);
-
-        Logger logger = LoggerFactory.getLogger(getTopLevelCommandLoggingMixin(mixee).getClass());
-        logger.info("Log level set to " + (getTopLevelCommandLoggingMixin(mixee).debug ? "DEBUG" : "INFO"));
     }
-
-    
-    public LoggingMixin() {
-        this.mixeeLogger = LoggerFactory.getLogger((mixee.root().userObject()).getClass());
-    }
-
-    public void debug(String message) {
-        mixeeLogger.debug(message);
-    }
-
-    public void info(String message) {
-        mixeeLogger.info(message);
-    }
-
-    public void error(String message) {
-        mixeeLogger.error(message);
-    }
-
-
 }

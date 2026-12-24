@@ -9,8 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.CryptoProperties;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.KeyStoreProperties.PkcsKeyStoreProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties.CryptoProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties.KeyStoreProperties.PkcsKeyStoreProperties;
 import gov.dot.faa.ang.idms.acmetpm.crypto.CertificateUtility;
 import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider.KeyInformation;
 

@@ -1,4 +1,4 @@
-package gov.dot.faa.ang.idms.acmetpm.config;
+package gov.dot.faa.ang.idms.acmetpm.configuration;
 
 import module java.base;
 
@@ -27,7 +27,7 @@ public record ApplicationProperties(
         ) {
 
             public sealed interface PlatformKeyStoreProperties
-                    permits CapiKeyStoreProperties, PkcsKeyStoreProperties {
+                permits CapiKeyStoreProperties, PkcsKeyStoreProperties {
             }
 
             public record CapiKeyStoreProperties(
@@ -35,24 +35,32 @@ public record ApplicationProperties(
             ) implements PlatformKeyStoreProperties {}
 
             public record PkcsKeyStoreProperties(
-                    String tokenLabel,
-                    String tokenPassword,
-                    String tokenLibraryPath,
-                    String jcaConfigFile
+                String tokenLabel,
+                String tokenPassword,
+                String tokenLibraryPath,
+                String jcaConfigFile
             ) implements PlatformKeyStoreProperties {}
     }
 
     public record AcmeProperties(
-            URL serverUrl,
-            Integer renewalWindowDays,
-            Optional<URL> accountURL,
-            Optional<String> accountEmail) {}
+        URI serverUri,
+        Integer renewalWindowDays,
+        Optional<URL> accountURL,
+        Optional<String> accountEmail) {
+
+            public AcmeProperties {
+                serverUri = Objects.requireNonNull(serverUri);
+                renewalWindowDays = Objects.requireNonNull(renewalWindowDays);
+                accountURL = Objects.requireNonNull(accountURL);
+                accountEmail = Objects.requireNonNull(accountEmail);
+            }
+        }
 
 
-    public ApplicationProperties withNewAcmeAccountUrl(URL accountUrl) throws AcmeTpmException {
+    public ApplicationProperties withNewAcmeAccountUrl(URL accountUrl) {
         Objects.requireNonNull(accountUrl, "accountUrl cannot be null");
         var newAcmeProps = new AcmeProperties(
-                this.acme().serverUrl(),
+                this.acme().serverUri(),
                 this.acme.renewalWindowDays(),
                 Optional.of(accountUrl),
                 this.acme().accountEmail());
@@ -60,10 +68,10 @@ public record ApplicationProperties(
         return this.withUpdatedAcmeProperties(newAcmeProps);
     }
 
-    public ApplicationProperties withNewAccountEmail(String userEmail) throws AcmeTpmException {
+    public ApplicationProperties withNewAccountEmail(String userEmail) {
         Objects.requireNonNull(userEmail, "userEmail cannot be null");
         var newAcmeProps = new AcmeProperties(
-                this.acme().serverUrl(),
+                this.acme().serverUri(),
                 this.acme().renewalWindowDays(),
                 this.acme().accountURL(),
                 Optional.of(userEmail));
@@ -72,6 +80,7 @@ public record ApplicationProperties(
     }
 
     private ApplicationProperties withUpdatedAcmeProperties(AcmeProperties acme) {
+        Objects.requireNonNull(acme);
         return new ApplicationProperties(
                 this.applicationBaseDir(),
                 this.crypto(),

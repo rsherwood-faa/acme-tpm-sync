@@ -3,10 +3,10 @@ package gov.dot.faa.ang.idms.acmetpm;
 import module java.base;
 
 import gov.dot.faa.ang.idms.acmetpm.PlatformHelper.OS;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.KeyStoreProperties.PlatformKeyStoreProperties;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.KeyStoreProperties.CapiKeyStoreProperties;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.KeyStoreProperties.PkcsKeyStoreProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties.KeyStoreProperties.CapiKeyStoreProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties.KeyStoreProperties.PkcsKeyStoreProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties.KeyStoreProperties.PlatformKeyStoreProperties;
 import tools.jackson.core.JacksonException;
 import tools.jackson.dataformat.toml.TomlMapper;
 

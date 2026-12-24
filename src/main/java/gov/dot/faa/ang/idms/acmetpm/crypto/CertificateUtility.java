@@ -19,7 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties;
 
 public class CertificateUtility {
     private static final Logger logger = LoggerFactory.getLogger(CertificateUtility.class);

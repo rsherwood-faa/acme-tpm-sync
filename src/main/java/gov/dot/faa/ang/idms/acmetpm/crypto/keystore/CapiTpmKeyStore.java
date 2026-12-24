@@ -7,8 +7,8 @@ import java.util.prefs.Preferences;
 import org.slf4j.*;
 
 import gov.dot.faa.ang.idms.acmetpm.PlatformHelper;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.CryptoProperties;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.KeyStoreProperties.CapiKeyStoreProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties.CryptoProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties.KeyStoreProperties.CapiKeyStoreProperties;
 import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider.KeyInformation;
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
 

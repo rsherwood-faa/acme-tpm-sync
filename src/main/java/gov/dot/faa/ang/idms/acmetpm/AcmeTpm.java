@@ -3,105 +3,179 @@ package gov.dot.faa.ang.idms.acmetpm;
 import module java.base;
 
 import org.jspecify.annotations.NonNull;
-import org.shredzone.acme4j.Account;
-import org.shredzone.acme4j.AccountBuilder;
-import org.shredzone.acme4j.Authorization;
-import org.shredzone.acme4j.Certificate;
-import org.shredzone.acme4j.Identifier;
-import org.shredzone.acme4j.Login;
-import org.shredzone.acme4j.Metadata;
-import org.shredzone.acme4j.Order;
-import org.shredzone.acme4j.Session;
-import org.shredzone.acme4j.challenge.Challenge;
-import org.shredzone.acme4j.challenge.Http01Challenge;
+import org.shredzone.acme4j.*;
 import org.shredzone.acme4j.exception.AcmeException;
-import org.shredzone.acme4j.toolbox.JSON;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import gov.dot.faa.ang.idms.acmetpm.acmeproviders.IdmsAcmeProvider;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationPropertyRepository;
-import gov.dot.faa.ang.idms.acmetpm.config.DomainTracker;
-import gov.dot.faa.ang.idms.acmetpm.config.DomainTrackerRepository;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationPropertyRepository;
+import gov.dot.faa.ang.idms.acmetpm.configuration.DomainTracker;
+import gov.dot.faa.ang.idms.acmetpm.configuration.DomainTrackerRepository;
 import gov.dot.faa.ang.idms.acmetpm.crypto.CertificateUtility;
 import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider;
-import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider.KeyInformation;
-import gov.dot.faa.ang.idms.acmetpm.webserver.ChallengePublisher;
+import gov.dot.faa.ang.idms.acmetpm.webserver.WebServerBridge;
+import gov.dot.faa.ang.idms.acmetpm.acmeoperations.*;
 
 /**
  * Wraps calls to the EJBCA ACME API, leveraging TPM Backed private keys and
- * updating the
- * apache configuration
+ * updating the web server configuration. This class exposes top level methods
+ * that glue all the application and third-party APIs
  *
  * @author robert.sherwood@credentive.com
  */
 public class AcmeTpm {
+    // Application Properties
     private static ApplicationProperties applicationProperties;
+    private static ApplicationPropertyRepository applicationPropertyRepository;
+
+    // Managed Domain Trackers
+    private static DomainTrackerRepository domainTrackerRepository;
+    private List<DomainTracker> managedDomainTrackers;
+
+    // Other Application objects
+    private static PlatformHelper.OS os;
+    private WebServerBridge serverBridge;
     private TpmProvider tpmProvider;
     private CertificateUtility certUtility;
-    private URI caUri;
+
+    // Acme4J objects
     private Session acmeSession;
     private Account acmeUserAccount;
-    private List<DomainTracker> managedDomains;
-
+    private List<Order> orderList;
+    
 
     private static final Logger logger = LoggerFactory.getLogger(AcmeTpm.class);
-    private static PlatformHelper.OS os;
 
     /**
-     * Constructor for AcmeTPM. Assumes that all properties are in place and ready to go.
+     * Constructor for AcmeTPM. 
      * 
      * @throws AcmeTpmException
      */
     public AcmeTpm() throws AcmeTpmException {
         // Get the platorm (windows or linux)
         os = PlatformHelper.getOS();
-        
+
         // Initialize the property repository and load the properties
         logger.debug("Getting Properties");
-        applicationProperties = new ApplicationPropertyRepository(os).load();
+        applicationPropertyRepository = new ApplicationPropertyRepository(os);
+        applicationProperties = applicationPropertyRepository.load();
 
         // Initialize the managed Domain Lists and fetch from local configuration store
         logger.debug("Loading managed domain list.");
-        managedDomains = new DomainTrackerRepository().load();
+        domainTrackerRepository = new DomainTrackerRepository();
+        managedDomainTrackers = domainTrackerRepository.load();
+
+        // Get the appropriate Web Server Bridge based on the platform
+        serverBridge = WebServerBridge.getBridge(os);
 
         // Load the TPM Keystore
-        // TODO: If the tokenpassword is missing, prompt the user, or generate and store a random one.
-        logger.debug("loading Keystore");        
+        // TODO: If the tokenpassword is missing, prompt the user, or generate and store
+        // a random one.
+        logger.debug("loading Keystore");
         tpmProvider = new TpmProvider(applicationProperties.keystore(), os);
 
-        logger.debug("Loading tracked orders");
+        logger.debug("Getting customized IdmsAcmeProvider with tpm SSLContext");
+        // Get our customized provider
+        var idmsAcmeProvider = new IdmsAcmeProvider(tpmProvider.getSSLContext());
+
+        logger.debug("Creating the acmeSession");
+        // Create the session
+        acmeSession = new Session(applicationProperties.acme().serverUri(), idmsAcmeProvider);
+
     }
 
     /**
-     * Constructor that accepts an email argument. This is needed to bootstrap the account, since the email
-     * needs to be there for an account to be set up. This should only be called by the initial configuration 
-     * code.
-     * @param email
-     * @throws AcmeTpmException
+     * Gets information about the ACME Account - used by the TUI to print account information.
+     * @return
      */
-    public AcmeTpm(@NonNull String email) throws AcmeTpmException {
-        // Call the default constructor to initialize the properties and TPM provider
-        this();
+    public HashMap<String,Optional<String>> getAccountInfo() {
+        HashMap<String,Optional<String>> statusMap = new HashMap<>();
+        
+        applicationProperties.acme().accountURL().ifPresentOrElse(
+            accountUrl  ->  statusMap.put("Account URL", Optional.of(accountUrl.toString())), 
+            ()          ->  statusMap.put("Account URL", Optional.empty())
+        );
 
-        // If the email Optional is empty, update the property with a new value
-        if (applicationProperties.acme().accountEmail().isEmpty()) {
-            logger.debug("Updating properties with new email");
-            applicationProperties = applicationProperties.withNewAccountEmail(email);
-            logger.debug("Saving updated Properties");
-            ApplicationPropertyRepository.save(applicationProperties);
-        } else {
-            // Otherwise, if the email matches what we provided, just ignore it. 
-            // If it exists and is different, throw an error.
-            logger.debug("Email account already exists - checking if it is the same.");
-            applicationProperties.acme().accountEmail()
-                .filter(email::equalsIgnoreCase) // The value is present and matches the current email.
-                .orElseThrow(() -> new AcmeTpmException("A value was provided but doesn't match the current value."));
-                //TODO: There should be a "--force" option that overwrites the current value.
+        applicationProperties.acme().accountEmail().ifPresentOrElse(
+            accountEmail    -> statusMap.put("Account Email", Optional.of(accountEmail)),
+            ()              -> statusMap.put("Account Email", Optional.empty())
+        );
+
+        try {
+            if (tpmProvider.hasAccountKeyPair()) {
+                statusMap.put("Account Key", Optional.of(tpmProvider.getAccountKeyPair().getPublic().getAlgorithm()));
+            } else {
+                statusMap.put("Account Key", Optional.empty());
+            }
+        } catch (AcmeTpmException e) {
+            statusMap.put("Account Key", Optional.of("Error trying to retrieve"));
         }
+
+        return statusMap;
     }
 
+
+    /**
+     * Create an account. It will check for an signs that we have an account, and will throw an error if an account already exists.
+     * Otherwise, it will create an account, and update the application properties with the new account URL.
+     * @param email
+     * @param eabKid
+     * @param eabKey
+     * @throws AcmeTpmException
+     */
+    public void createAcmeAccount(@NonNull String email, @NonNull String eabKid, @NonNull String eabKey) throws AcmeTpmException {
+        // Check for existing account URL
+        if (applicationProperties.acme().accountURL().isPresent()) {
+            throw new AcmeTpmException("createAcmeAccount() called, but account already exists: " + applicationProperties.acme().accountURL().get().toString());
+        }
+
+        // Next, check for an account KeyPair and try to get the Account URL
+        if (tpmProvider.getAccountKeyPair() instanceof KeyPair accountKeyPair) {
+            try {
+                // get the account with the keypair
+                acmeUserAccount = AccountOperations.getUserAccountWithKeys(accountKeyPair, acmeSession);
+
+                // get the URL for the account
+                var accountUrl = Objects.requireNonNull(acmeUserAccount.getLocation());
+
+                // save updated Application Properties with the account URL
+                applicationPropertyRepository.save(applicationProperties.withNewAcmeAccountUrl(accountUrl));
+
+                // We were asked to create an account, but we didn't so we throw an exception. There should be an override flag perhaps?
+                throw new AcmeTpmException("createAcmeAccount() called, but account already exists with URL " + accountUrl);
+
+            // rethrow any AcmeTpmExceptions we caught
+            } catch (AcmeTpmException e) {
+                throw e;
+            }
+        }
+
+        // We've confirmed that we don't have an account, so we will create one.
+        acmeUserAccount = AccountOperations.requestAcmeAccount(email, eabKid, eabKey, tpmProvider, acmeSession);
+
+        // Update the application properties and save them.
+        applicationPropertyRepository.save(
+            applicationProperties.withNewAcmeAccountUrl(
+                Objects.requireNonNull(acmeUserAccount.getLocation())
+            )
+        );
+    }
+
+    /**
+     * Quick function to check for a user key - used by TUI to check before calling initialize()
+     * @return true if user key exists, false if it doesn't or we couldn't set up the tpmProvider
+     */
+    public boolean accountKeyExists() {
+        try {
+            return tpmProvider.hasAccountKeyPair();
+        } catch (AcmeTpmException e) {
+            // Return false if there's a problem trying to check the Tpm Provider.
+            return false;
+        }
+    }
     /**
      * Second part of initializer for AcmeTpm. Requires that the User key and cert
      * are present
@@ -109,306 +183,83 @@ public class AcmeTpm {
      * @throws AcmeTpmException
      */
     public void initialize() throws AcmeTpmException {
-        // Parse the EJBCA URI
-        logger.debug("Parsing EJBCA URI from properties");
-        try {
-            caUri = applicationProperties.acme().serverUrl().toURI();
-        } catch (URISyntaxException e) {
-            throw new AcmeTpmException("Invalid URI provided for CA: " + applicationProperties.acme().serverUrl().toString());
+        if (acmeUserAccount == null) { // Check to see if this has already been set (could be, if createAcmeAccount was called)
+            logger.debug("Getting the Acme UserAccount");
+            acmeUserAccount = AccountOperations.getUserAccount(applicationProperties.acme(), tpmProvider, acmeSession);
         }
 
-        logger.debug("Getting customized IdmsAcmeProvider with tpm SSLContext");
-        // Get our customized provider
-        var idmsProvider = new IdmsAcmeProvider(tpmProvider.getSSLContext());
-
-        logger.debug("Creating the acmeSession");
-        // Create the session
-        acmeSession = new Session(caUri, idmsProvider);
-
-        logger.debug("Getting the Acme UserAccount");
-        // Get the account
-        acmeUserAccount = getUserAccount();
-    }
-
-    // TODO: Delete if we don't need it.
-    // public void setAccountID() throws AcmeTpmException {
-    // }
-
-    public List<DomainTracker> listManagedDomains() throws AcmeTpmException {
-        return managedDomains;
-    }
-
-    /**
-     * Get information about outstanding orders, and return the information as
-     * strings for processing by the CLI.
-     * 
-     * @return ArrayList<String> with status information
-     * @throws AcmeTpmException
-     */
-    public ArrayList<String> getOrderInfo() throws AcmeTpmException {
-        var infoStrings = new ArrayList<String>();
-        var orders = acmeUserAccount.getOrders();
-        while (orders.hasNext()) {
-            var order = orders.next();
-            infoStrings.add("\nOrder hashcode: " + order.hashCode());
-            infoStrings.add("Status: " + order.getStatus());
-            for (var id : order.getIdentifiers()) {
-                infoStrings.add("Order ID: " + id.getValue());
-            }
-            for (var authorization : order.getAuthorizations()) {
-                infoStrings.addAll(getAuthorizationInfo(authorization));
-            }
-        }
-        return infoStrings;
-    }
-
-    private ArrayList<String> getAuthorizationInfo(Authorization authorization) {
-        var authorizationInfoStrings = new ArrayList<String>();
-        authorizationInfoStrings.add("AUTHORIZATION");
-        authorizationInfoStrings.add("Status: " + authorization.getStatus());
-        var expiration = authorization.getExpires();
-        if (expiration.isPresent()) {
-            authorizationInfoStrings.add("Authorization expiration: " + expiration.get());
-        }
-        authorizationInfoStrings.add("Authorization Identifier: " + authorization.getIdentifier().getValue());
-        for (var challenge : authorization.getChallenges()) {
-            authorizationInfoStrings.add("CHALLENGE");
-            authorizationInfoStrings.add("Status: " + challenge.getStatus());
-            var error = challenge.getError();
-            if (error.isPresent()) {
-                authorizationInfoStrings.add("Errors: " + error.get());
-            }
-        }
-        return authorizationInfoStrings;
-    }
-
-    /**
-     * Function to test connectivity to the ACME server by accessing the metadata
-     * endpoint
-     * 
-     * @return A HashMap of the metadata key/values
-     * @throws AcmeTpmException
-     */
-    public HashMap<String, String> testAcmeConnection() throws AcmeTpmException {
-        HashMap<String, String> metadataProps = new HashMap<>();
-        try {
-            Metadata acmeMetadata = acmeSession.getMetadata();
-            JSON metadataJson = acmeMetadata.getJSON();
-            for (String key : metadataJson.keySet()) {
-                metadataProps.put(key, metadataJson.get(key).asString());
-            }
-            return metadataProps;
-        } catch (AcmeException e) {
-            throw new AcmeTpmException("Unable to connect to Acme Server: " + e.getMessage());
-        }
-    }
-
-    private Account createUserAccount(String email, String eabKid, String eabKey) throws AcmeTpmException {
-        AccountBuilder accountBuilder = new AccountBuilder()
-            .agreeToTermsOfService()
-            .withKeyIdentifier(eabKid, eabKey)
-            .useKeyPair(tpmProvider.getUserKeyPair())
-            .addEmail(email);
-
-        try {
-            Account account = accountBuilder.create(acmeSession);
-            return account;
-        } catch (AcmeException e) {
-            throw new AcmeTpmException("Unable to create account: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Gets the user account
-     * 
-     * @return
-     * @throws AcmeTpmException
-     */
-    private Account getUserAccount() throws AcmeTpmException {
-        // TODO: Not sure this is quite correct - especially the round trip to login
-        // and retrieve the account from the URL. Expensive!
-        Account userAccount;
-
-        if (applicationProperties.acme().accountURL().isEmpty()) {
-            String userEmail = applicationProperties.acme().accountEmail().orElseThrow(
-                    () -> new AcmeTpmException("User email is required to create a new account.")
-                );
-            userAccount = requestAcmeAccount(userEmail);
-            if(userAccount.getLocation() instanceof URL accountURl) {
-                applicationProperties = applicationProperties.withNewAcmeAccountUrl(accountURl);
-            } else {
-                throw new AcmeTpmException("Got invalid Account URL from ACME server: " + userAccount.getLocation());
-            }
-        } else {
-            Login login = acmeSession.login(
-                applicationProperties.acme().accountURL().get(), 
-                tpmProvider.getUserKeyPair());
-            return login.getAccount();
-        }
-        return userAccount;
-    }
-
-    /**
-     * Request user account from Acme Server - if the account already exists, the
-     * existing account will be returned.
-     * 
-     * @param email
-     * @return an Account object representing the user account
-     * @throws AcmeTpmException
-     */
-    public Account requestAcmeAccount(String email) throws AcmeTpmException {
-        AccountBuilder accountBuilder = new AccountBuilder()
-                .agreeToTermsOfService()
-                .useKeyPair(tpmProvider.getUserKeyPair());
-
-        accountBuilder.addEmail(email);
-        try {
-            Account account = accountBuilder.create(acmeSession);
-            return account;
-        } catch (AcmeException e) {
-            throw new AcmeTpmException("Unable to create account: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Get a list of orders from the Acme Server, and process each of them.
-     * 
-     * @return A list of orders and information about the status of the orders.
-     * @throws AcmeTpmException
-     */
-    public HashMap<String, ArrayList<String>> checkOrders() throws AcmeTpmException {
-        logger.debug("Entering checkOrders()");
-        var orderStatus = new HashMap<String, ArrayList<String>>();
-        try {
-            // Account userAccount = getUserAccount();
-            var orders = acmeUserAccount.getOrders();
-            while (orders.hasNext()) {
-                logger.debug("Processing next order...");
-                var order = orders.next();
-                logger.debug("Order hash: " + order.hashCode());
-                var result = processOrder(order);
-                for (var id : order.getIdentifiers()) {
-                    orderStatus.put(id.getValue(), result);
+        applicationProperties.acme().accountURL().ifPresentOrElse(
+            // run if Present 
+            accountURL -> {
+                // if the AccountURL is present but different than the one in the properties, save the new one.
+                if (!accountURL.equals(acmeUserAccount.getLocation())) {
+                    applicationProperties = applicationProperties.withNewAcmeAccountUrl(
+                        Objects.requireNonNull(acmeUserAccount.getLocation())
+                    );
                 }
+            },
+            // If it's not present at all, save a value.
+            () -> {
+                applicationProperties = applicationProperties.withNewAcmeAccountUrl(
+                    Objects.requireNonNull(acmeUserAccount.getLocation())
+                );
             }
-            return orderStatus;
-        } catch (AcmeTpmException e) {
-            throw new AcmeTpmException("Unable to check orders: " + e.getMessage());
-        }
+        );
+
+        // Save the application properties in case we updated it just now
+        applicationPropertyRepository.save(applicationProperties);
+
+        // Initialize the latest order list
+        logger.debug("Getting current order list for account");
+        orderList = OrderOperations.getOrders(acmeUserAccount);
     }
 
     /**
-     * Try to determine which keystore alias is associated with an Order
-     * 
-     * @param order
-     * @return
+     * Checks to make sure all required parameters are not null.
+     * Called by functions that should only be used after AcmeTPM 
+     * initialization before anything else is done.
+     *
+    */
+    private void postInitializeCheck() {
+        Objects.requireNonNull(os);
+        Objects.requireNonNull(tpmProvider);
+        Objects.requireNonNull(certUtility);
+        Objects.requireNonNull(serverBridge);
+        Objects.requireNonNull(acmeSession);
+        Objects.requireNonNull(applicationProperties);
+        Objects.requireNonNull(acmeUserAccount);
+        Objects.requireNonNull(orderList);
+    }
+
+    /**
+     * Discover and enumerate local web configurations that are potentially manageable
      * @throws AcmeTpmException
      */
-    private String findDomainForOrder(Order order) throws AcmeTpmException {
-        String domainForOrder = null;
-
-        // Iterate through the order ids to find the alias
-        ArrayList<String> orderDomains = new ArrayList<>();
-        for (var identifier : order.getIdentifiers()) {
-            var orderIdentifer = identifier.getValue();
-            orderDomains.add(orderIdentifer);
-            if (tpmProvider.hasAlias(orderIdentifer)) {
-                domainForOrder = orderIdentifer;
-            }
+    public void enumerateLocalConfigs() throws AcmeTpmException {
+        postInitializeCheck();
+        
+    }
+    
+    private void verifyManagedDomains() {
+        for (var tracker: managedDomainTrackers) {
+            // Do some stuff - make sure that the keys are there and the domains are correct and the orders are either open or expired.
         }
-
-        // If the order is not associated with a managed domain. Throw an exception
-        // listing all the domains associated with the order.
-        if (domainForOrder == null) {
-            StringBuilder sb = new StringBuilder();
-            for (var identifier : orderDomains) {
-                sb.append(identifier + ", ");
-            }
-            // trim the final ", " from the end of the sequence.
-            sb.delete(sb.length() - 2, sb.length());
-            var domainString = sb.toString();
-            throw new AcmeTpmException(
-                    "Order identifier does not correspond to any managed domain. Identifiers: " + domainString);
-        }
-
-        // Otherwise return domainForOrder
-        return domainForOrder;
     }
 
-    /**
-     * Get the status for an order and call the appropriate function
-     * 
-     * @param order
-     * @return List of strings generated by the functions called from this function.
-     * @throws AcmeTpmException
-     */
-    private ArrayList<String> processOrder(Order order) throws AcmeTpmException {
-        logger.debug("Entering processOrder for order {}", order.hashCode());
-        logger.debug("Order status: {}", order.getStatus() );
-        var statusResults = new ArrayList<String>();
-        switch (order.getStatus()) {
-            case PENDING:
-                // check and fulfill authorizations
-                statusResults.add(" ORDER Pending - processing Authorizations");
-                statusResults.addAll(processAuthorizations(order.getAuthorizations()));
-                break;
-            case READY:
-                statusResults.add(" ORDER Ready - finalizing.");
-                var orderStatus = finalizeOrder(order);
-                statusResults.add(orderStatus);
-                break;
-            case PROCESSING:
-                // do nothing. try again later
-                statusResults.add(" ORDER Processing - retry later");
-                break;
-            case VALID:
-                // fetch certificate
-                statusResults.add(" ORDER Valid - installing certificate");
-                getAndInstallCertificate(order);
-                break;
-            case INVALID:
-                // order failed - cancel
-                statusResults.add(" ORDER Invalid - check and try again");
-                break;
-            default:
-                throw new AcmeTpmException("Unrecognized order status: " + order.getStatus().toString());
+    private void processCurrentOrders() {
+        for (var order: orderList) {
+            order.getAuthorizations();
         }
-        return statusResults;
     }
 
-    /**
-     * Finalize an order
-     * 
-     * @param order
-     * @return
-     */
-    private String finalizeOrder(Order order) throws AcmeTpmException {
-        byte[] domainCSR = null;
-        String domain = null;
+    private void requestCertificateForOrder(Order order) {
+        for(var id: order.getIdentifiers()) {
+            // Get IPs and Domains
 
-        // iterate through the identifiers and see if there is a match for a domain
-        // under management - note we don't support multi-domain certs yet (TODO)
-        var orderIdentifiers = order.getIdentifiers();
-        for (var identifier : orderIdentifiers) {
-            if (tpmProvider.hasAlias(identifier.getValue())) {
-                domain = identifier.getValue();
-                domainCSR = certUtility.getRequestForOrder(domain, tpmProvider.getKeyPair(domain));
-            }
+            // Request a certificate with those names
+
+            // Certificate CN should be the IP or Domain if there is only one, otherwise TBD (for now, first domain.)
         }
-
-        // If we didn't get a match, throw an exception.
-        if (domainCSR == null || domain == null) { // redundant checks, but they satisfy the linter.
-            throw new AcmeTpmException("Could not find a managed domain associated with the order " + order.toString());
-        }
-
-        // Otherwise, attempt to finalize the order.
-        try {
-            order.execute(domainCSR);
-            return ("Finalized order for domain " + domain);
-        } catch (AcmeException e) {
-            throw new AcmeTpmException("Unable to place order for " + order.toString());
-        }
-
     }
 
     /**
@@ -419,266 +270,47 @@ public class AcmeTpm {
      */
     private ArrayList<String> getAndInstallCertificate(Order order) throws AcmeTpmException {
         logger.debug("Entering getAndInstallCertificate for order {}", order.hashCode());
-        
+
         var statusStrings = new ArrayList<String>();
 
-        // get the domain for the certificate
-        try {
-            // Find the domain associated with the order
-            
-            String domain = findDomainForOrder(order);
-            statusStrings.add("Fulfilling order for " + domain);
-            logger.debug("Fulfilling order for {}", domain);
+        // // get the domain for the certificate
+        // try {
+        //     // Find the domain associated with the order
 
-            // get the certificate from the order
-            java.security.cert.X509Certificate certificate = order.getCertificate().getCertificate();
-            statusStrings.add("Got certificate " + certificate.getSubjectX500Principal().getName());
+        //     String domain = findDomainForOrder(order);
+        //     statusStrings.add("Fulfilling order for " + domain);
+        //     logger.debug("Fulfilling order for {}", domain);
 
-            // Update the keystore with the new certificate
-            tpmProvider.updateCertificate(domain, certificate);
-            statusStrings.add("Updated keystore alias " + domain + " with Certificate");
+        //     // get the certificate from the order
+        //     java.security.cert.X509Certificate certificate = order.getCertificate().getCertificate();
+        //     statusStrings.add("Got certificate for " + certificate.getSubjectX500Principal().getName());
 
-            // Get the KeyInformat for the keystore alias to update the web server configuration 
-            var keyInfo = tpmProvider.getKeyInformation(domain);   
- 
+        //     // Update the keystore with the new certificate
+        //     tpmProvider.updateCertificate(domain, certificate);
+        //     statusStrings.add("Updated keystore alias " + domain + " with Certificate");
 
-            // // update the config for vHost
-            // // TODO - this is apache specific - generalize it.
-            // if (apacheConfig.hostnameExists(domain)) {
-            //     apacheConfig.updateConfigForHostname(
-            //             domain,
-            //             keyInfo.publicCertificateInformation(),
-            //             keyInfo.privateKeyInformation().orElseThrow(() -> new AcmeTpmException("Private key information not provided"))
-            //     );
-            // }
+        //     // Get the KeyInformat for the keystore alias to update the web server
+        //     // configuration
+        //     var keyInfo = tpmProvider.getKeyInformation(domain);
 
-        } catch (IllegalStateException | AcmeTpmException e) {
-            throw new AcmeTpmException("Unable to retrieve and install certificate for " + order.toString() + ":" + e.getMessage());
-        }
+        //     // // update the config for vHost
+        //     // // TODO - this is apache specific - generalize it.
+        //     // if (apacheConfig.hostnameExists(domain)) {
+        //     // apacheConfig.updateConfigForHostname(
+        //     // domain,
+        //     // keyInfo.publicCertificateInformation(),
+        //     // keyInfo.privateKeyInformation().orElseThrow(() -> new
+        //     // AcmeTpmException("Private key information not provided"))
+        //     // );
+        //     // }
+
+        // } catch (IllegalStateException | AcmeTpmException e) {
+        //     throw new AcmeTpmException(
+        //             "Unable to retrieve and install certificate for " + order.toString() + ":" + e.getMessage());
+        // }
 
         return statusStrings;
     }
-
-    /**
-     * Retrieve and process authorizations associated with an order in PENDING
-     * state.
-     * 
-     * @param authorizations
-     * @return
-     * @throws AcmeTpmException
-     */
-    private ArrayList<String> processAuthorizations(List<Authorization> authorizations) throws AcmeTpmException {
-        var authorizationProcessingResults = new ArrayList<String>();
-        for (var authorization : authorizations) {
-            // See if the authorization has expired
-            Instant expiration;
-            var optExpiration = authorization.getExpires();
-            if (optExpiration.isPresent()) {
-                expiration = optExpiration.get();
-                if (expiration.isBefore(Instant.now())) {
-                    authorizationProcessingResults.add("Authorization expired at " + expiration + ". Cancelling.");
-                    authorizationProcessingResults.addAll(cancelAuthorization(authorization));
-                    return authorizationProcessingResults;
-                }
-            }
-
-            // Check the status of the authorization
-            switch (authorization.getStatus()) {
-                case PENDING:
-                    String domain = authorization.getIdentifier().getValue();
-                    authorizationProcessingResults.add("  AUTHORIZATION for " + domain);
-                    // if (apacheConfig.hostnameExists(domain)) {
-                    //     authorizationProcessingResults.addAll(processChallenges(domain, authorization.getChallenges()));
-                    // } else {
-                    //     authorizationProcessingResults
-                    //             .add("   Could not find vHost for " + domain + ". Skipping authorizaitons.");
-                    // }
-
-                    break;
-                case EXPIRED:
-                    // retry order?
-                    break;
-                case DEACTIVATED:
-                    // retry order?
-                    break;
-                case REVOKED:
-                    // retry order?
-                    break;
-                case INVALID:
-                    // retry order?
-                    break;
-                case VALID:
-                    // wait and then end, so that the calling function can retry
-                    break;
-                default:
-                    throw new AcmeTpmException(
-                            "Unrecognized authorization status: " + authorization.getStatus().toString());
-            }
-        }
-        return authorizationProcessingResults;
-    }
-
-    private ArrayList<String> cancelAuthorization(Authorization authorization) throws AcmeTpmException {
-        var cancelAuthorizationResults = new ArrayList<String>();
-        try {
-            authorization.deactivate();
-            cancelAuthorizationResults.add("Successfully cancelled authorization.");
-            var cleanupChallengesResults = cleanupChallenges(authorization.getIdentifier().getValue(), authorization.getChallenges());
-            cancelAuthorizationResults.addAll(cleanupChallengesResults);
-        } catch (AcmeException e) {
-            throw new AcmeTpmException("Unable to cancel authorization for order.");
-        }
-        return cancelAuthorizationResults;
-    }
-
-    private ArrayList<String> cleanupChallenges(String domain, List<Challenge> challenges) throws AcmeTpmException {
-        var cleanupChallengesResults = new ArrayList<String>();
-        for (var challenge : challenges) {
-            switch (challenge.getType()) {
-                case "http-01":
-                    cleanupChallengesResults.add("Deleting challenge file for domain " + domain);
-                    var challengeToken = ((Http01Challenge) challenge).getToken();
-                    // ApacheChallengePublisher.deleteAuthzFile(Path.of(apacheConfig.getDocumentRootforHostname(domain)),
-                    //         challengeToken);
-                    break;
-                // Can't process DNS challenges until proxy is completed.
-                case "dns-01":
-                    // challengeResponses.add(processDnsChallenge(domain, (Dns01Challenge)
-                    // challenge));
-                    cleanupChallengesResults.add("     J/K we don't do that yet");
-                    break;
-                default:
-                    cleanupChallengesResults
-                            .add("     Challenge type " + challenge.getType() + " unrecognized or unimplemented.");
-            }
-        }
-        return cleanupChallengesResults;
-    }
-
-    /**
-     * Process challenges associated with an authorization in the PENDING state.
-     * 
-     * @param domain
-     * @param challenges
-     * @return
-     * @throws AcmeTpmException
-     */
-    private ArrayList<String> processChallenges(String domain, List<Challenge> challenges) throws AcmeTpmException {
-        var challengeProcessingResults = new ArrayList<String>();
-        for (var challenge : challenges) {
-            switch (challenge.getStatus()) {
-                case PROCESSING:
-                    challengeProcessingResults.add("   CHALLENGE: Status PROCESSING. Will check again on next run.");
-                    break;
-                case INVALID:
-                    challengeProcessingResults
-                            .add("   CHALLENGE: Status INVALID. Certificate request will be restarted.");
-                    break;
-                case VALID:
-                    // return to caller, so that the caller can fetch the certificate
-                    challengeProcessingResults
-                            .add("   CHALLENGE: Status VALID. Certificate will be fetched.");
-                    break;
-                case PENDING:
-                    challengeProcessingResults.add("   CHALLENGE: Status PENDING.");
-                    challengeProcessingResults.addAll(processChallenge(domain, challenge));
-                    break;
-                default:
-                    throw new AcmeTpmException("Unrecognized challenge status: " + challenge.getStatus().toString());
-            }
-        }
-        return challengeProcessingResults;
-
-    }
-
-    /**
-     * Process an individual challenge
-     * 
-     * @param domain
-     * @param challenge
-     * @throws AcmeTpmException
-     */
-    private ArrayList<String> processChallenge(String domain, Challenge challenge) throws AcmeTpmException {
-        ArrayList<String> challengeResponses = new ArrayList<>();
-        challengeResponses.add("    CHALLENGE: Processing " + challenge.getType() + " challenge");
-        switch (challenge.getType()) {
-            case "http-01":
-                challengeResponses.addAll(processHttpChallenge(domain, (Http01Challenge) challenge));
-                break;
-            // Can't process DNS challenges until proxy is completed.
-            case "dns-01":
-                // challengeResponses.add(processDnsChallenge(domain, (Dns01Challenge)
-                // challenge));
-                challengeResponses.add("     J/K we don't do that yet");
-                break;
-            default:
-                challengeResponses
-                        .add("     Challenge type " + challenge.getType() + " unrecognized or unimplemented.");
-        }
-        return challengeResponses;
-    }
-
-    /**
-     * Process a pending HTTP challenge
-     * 
-     * @param challenge
-     * @throws AcmeTpmException
-     */
-    private ArrayList<String> processHttpChallenge(String domain, Http01Challenge challenge) throws AcmeTpmException {
-        ArrayList<String> responseStrings = new ArrayList<>();
-        // If we got here, the status is pending and the type is HTTP, so we just need
-        // to create the expected file.
-        String token = challenge.getToken();
-        String authorization = challenge.getAuthorization();
-
-        Path authorizationResourcePath = Path.of("apacheConfig.getDocumentRootforHostname(domain)");
-        ChallengePublisher.createAuthzFile(authorizationResourcePath, token, authorization);
-        responseStrings.add("     Wrote token file to " + authorizationResourcePath.toString());
-
-        try {
-            challenge.trigger();
-            responseStrings.add("     Sent notification to server that challenge was processed.");
-        } catch (AcmeException e) {
-            throw new AcmeTpmException("Error responding to challenge URL:" + e.getMessage());
-        }
-
-        return responseStrings;
-
-    }
-
-    /**
-     * Process a DNS challenge, and add or update the dnsChallenge list
-     * 
-     * @param domain
-     * @param dnsChallenge
-     * @throws AcmeTpmException
-     */
-    // private String processDnsChallenge(String domain, Dns01Challenge
-    // dnsChallenge) throws AcmeTpmException {
-    // switch (dnsChallenge.getStatus()) {
-    // case PENDING: // Server has not completed the authorization.
-    // case PROCESSING: // Validation completed, system processing
-    // case VALID: // Authorizations are successful. Finalize the order.
-    // // TODO: Define DNS-01 AUTH CHALLENGE RESPONSE
-    // return new String("Processed DNS Challenge");
-    // case INVALID: // Authorizations Expired. Throw an error
-    // throw new AcmeTpmException("Challenge processed, but invalid.");
-    // default:
-    // throw new AcmeTpmException(
-    // "Unrecognized challenge status: " + dnsChallenge.getStatus().toString()
-    // );
-    // }
-    // }
-
-    /**
-     * Return true if the key exists, false otherwise
-     * @return boolean 
-     * @throws AcmeTpmException
-     */
-    public boolean userKeyExists() throws AcmeTpmException {
-        return tpmProvider.hasAlias(applicationProperties.keystore().acmeAccountKeyAlias());
-    }
-
 
     /**
      * Updates the certificate associated with a domain
@@ -688,34 +320,7 @@ public class AcmeTpm {
      * @throws AcmeTpmException
      */
     public void updateDomainCert(String domain, Certificate cert) throws AcmeTpmException {
-        tpmProvider.updateCertificate(domain, cert.getCertificate());
-    }
-
-    public KeyInformation getUseKeyInfo() throws AcmeTpmException {
-        var alias = applicationProperties.keystore().acmeAccountKeyAlias();
-        if (!tpmProvider.hasAlias(alias)) {
-            throw new AcmeTpmException("No Account Key Found. Checked for alias " +  alias);
-        }
-        return tpmProvider.getKeyInformation(alias);
-    }
-
-    /**
-     * Prints information about the keypairs and certificats for one of the domains
-     * under management
-     * 
-     * @param domainString - a string representing a domain, usually a hostname
-     * @return keys and information related to the keys
-     */
-    public KeyInformation getDomainInfo(String domainString) throws AcmeTpmException {
-        if (!tpmProvider.hasAlias(domainString)) {
-                throw new AcmeTpmException("Did not find any keys for " + domainString);
-            }
-        try {
-            return tpmProvider.getKeyInformation(domainString);
-        } catch (AcmeTpmException e) {
-            throw new AcmeTpmException(
-                    "Error while attempting to get info for domain " + domainString + ": " + e.getMessage());
-        }
+        // tpmProvider.updateCertificate(domain, cert.getCertificate());
     }
 
     /**
@@ -724,11 +329,14 @@ public class AcmeTpm {
      * @return a list
      */
     public ArrayList<String> listDomains() throws AcmeTpmException {
-        try {
-            return tpmProvider.getAliases();
-        } catch (AcmeTpmException e) {
-            throw new AcmeTpmException("Error receieved while trying to list Domains: " + e.getMessage());
+        ArrayList<String> domainList = new ArrayList<>();
+        
+        for (var managedDomainTracker : managedDomainTrackers) {
+            domainList.addAll(managedDomainTracker.addresses());
         }
+
+        return domainList;
+
     }
 
     /**
@@ -749,7 +357,8 @@ public class AcmeTpm {
             // Trick here - when InetAdress parses an IP, the string start with "/",
             // otherwise it doesn't
 
-            // TODO: Distinguish between IP Addresses and DomainNames for purposes of Subject Alternative Name
+            // TODO: Distinguish between IP Addresses and DomainNames for purposes of
+            // Subject Alternative Name
             var address = InetAddress.getByName(domain);
             if (address.toString().startsWith("/")) {
                 logger.debug("Creating order for ip address " + domain);
@@ -787,7 +396,7 @@ public class AcmeTpm {
      * @return a list of domains that will expire before the date provided, which
      *         may be empty
      */
-    public HashMap<String, Date> getExpiringDomains(Date expirationDate) throws AcmeTpmException {
+    public HashMap<String, Date> getExpiringCerts(Date expirationDate) throws AcmeTpmException {
         // if expiration date is not set, set it to the default configured in properties
         try {
             if (expirationDate == null) {

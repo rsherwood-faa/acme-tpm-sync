@@ -1,4 +1,4 @@
-package gov.dot.faa.ang.idms.acmetpm.config;
+package gov.dot.faa.ang.idms.acmetpm.configuration;
 
 import module java.base;
 
@@ -130,7 +130,7 @@ public class ApplicationPropertyRepository {
      * @param newProps the new ApplicationProperties to save to the user properties file.
      * @throws AcmeTpmException
      */
-    public static void save(ApplicationProperties newProps) throws AcmeTpmException {
+    public void save(ApplicationProperties newProps) throws AcmeTpmException {
         Objects.requireNonNull(newProps, "newProps cannot be null");
 
         // Only write the file if user properties are different from the initialized value

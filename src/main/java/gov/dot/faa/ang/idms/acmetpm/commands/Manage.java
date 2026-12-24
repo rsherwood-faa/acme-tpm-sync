@@ -1,14 +1,16 @@
 package gov.dot.faa.ang.idms.acmetpm.commands;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import gov.dot.faa.ang.idms.acmetpm.Main;
-import gov.dot.faa.ang.idms.acmetpm.commands.mixins.LoggingMixin;
 import picocli.CommandLine.Command;
-import picocli.CommandLine.Mixin;
+
 import picocli.CommandLine.Option;
 
 @Command(name="manage", description="Utilities for management of the AcmeTPM tool itself.")
-public class Manage {
-    @Mixin LoggingMixin logger = new LoggingMixin();
+public class Manage implements PostInit {
+    Logger logger = LoggerFactory.getLogger(Manage.class);
 
     @Command(name="dump", description="Dump information about the state of the tool.")
     private Integer infoDump() {

@@ -5,43 +5,68 @@ import module java.base;
 import gov.dot.faa.ang.idms.acmetpm.commands.Account;
 import gov.dot.faa.ang.idms.acmetpm.commands.Domain;
 import gov.dot.faa.ang.idms.acmetpm.commands.Manage;
-import gov.dot.faa.ang.idms.acmetpm.commands.mixins.LoggingMixin;
+import gov.dot.faa.ang.idms.acmetpm.commands.PostInit;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;
-import picocli.CommandLine.Mixin;
-import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
-import picocli.CommandLine.Spec;
+import picocli.CommandLine.ParseResult;
+import picocli.CommandLine.ScopeType;
 
-@Command(
-    name = "acmetpm", 
-    mixinStandardHelpOptions = true, 
-    version = "acmetpm 0.1", 
-    description = "Enables management of TPM backed SSL Server keys with ACME",
-    subcommands = {
-        HelpCommand.class,
-        Domain.class,
-        Manage.class,
-        Account.class,
-    }
+@Command(name = "acmetpm", 
+        mixinStandardHelpOptions = true, 
+        version = "acmetpm 0.1", 
+        description = "Enables management of TPM backed SSL Server keys with ACME",
+        subcommands = {
+            HelpCommand.class,
+            Domain.class,
+            Manage.class,
+            Account.class,
+        }
 )
 public class Main implements Callable<Integer> {
-    @Option(names={"--server"}, description = "The URL of the ACME Server (Optional). Note that only FAA ACME servers may be used with this command.")
-    String serverUrl;
+    @Option(names = {"--debug"}, description = {"Set Log level to DEBUG"}, scope = ScopeType.INHERIT)
+    public boolean debug = false;
 
-    @Mixin 
-    public LoggingMixin logger = new LoggingMixin();
+    public AcmeTpm acmeTpm;
+    public PrintWriter out;
+    public PrintWriter err;
 
-    @Spec
-    CommandSpec spec;
+    private static int globalExecutionStrategy(ParseResult pr) {
+        Main root = pr.commandSpec().root().commandLine().getCommand();
+        root.out = pr.commandSpec().commandLine().getOut();
+        root.err = pr.commandSpec().commandLine().getErr();
 
-    private PrintWriter out() {
-        return spec.commandLine().getOut();
-    }
+        // Configure the logger first, so we can log what we need to.
+        System.setProperty("org.slf4j.simpleLogger.showDateTime", "true");
+        System.setProperty("org.slf4j.simpleLogger.dateTimeFormat", "yyyy-MM-dd'T'HH:mm:ss.SSS");
 
-    private PrintWriter err() {
-        return spec.commandLine().getErr();
+        if (root.debug) {
+            System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "debug");
+        }
+
+        // Now call the initializer for AcmeTpm
+        try {
+            root.acmeTpm = new AcmeTpm();
+        } catch (AcmeTpmException e) {
+                root.err.println("Error while trying to create AcmeTpm object: " + e.getMessage());
+                return Main.FAIL;
+        }
+
+        // Check to see which actual command is being executed.
+        var leafCommand = pr.asCommandLineList().getLast().getCommand();
+
+        // If it implements the PostInit interface, initialize its acmeTpm.
+        if (leafCommand instanceof PostInit) {
+            try {
+                root.acmeTpm.initialize();
+            } catch (AcmeTpmException e) {
+                root.err.println("Error while trying to initialize AcmeTpm object: " + e.getMessage());
+                return Main.FAIL;
+            }
+        }
+
+        return new CommandLine.RunLast().execute(pr);
     }
 
     // Error codes for return functions.
@@ -67,7 +92,7 @@ public class Main implements Callable<Integer> {
      */
     public static void main(String[] args) {
         Integer exitCode = new CommandLine(Main.class)
-            .setExecutionStrategy(LoggingMixin::executionStrategy)
+            .setExecutionStrategy(Main::globalExecutionStrategy)
             .execute(args);
 
         System.exit(exitCode);

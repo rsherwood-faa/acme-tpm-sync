@@ -1,7 +1,7 @@
 package gov.dot.faa.ang.idms.acmetpm.crypto.keystore;
 
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
-import gov.dot.faa.ang.idms.acmetpm.config.ApplicationProperties.KeyStoreProperties.PkcsKeyStoreProperties;
+import gov.dot.faa.ang.idms.acmetpm.configuration.ApplicationProperties.KeyStoreProperties.PkcsKeyStoreProperties;
 import gov.dot.faa.ang.idms.acmetpm.crypto.TpmProvider.KeyInformation;
 
 import module java.base;

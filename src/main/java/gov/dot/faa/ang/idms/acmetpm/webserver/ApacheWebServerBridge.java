@@ -6,25 +6,23 @@ import com.stackify.apache.ConfigNode;
 
 import gov.dot.faa.ang.idms.acmetpm.AcmeTpmException;
 import gov.dot.faa.ang.idms.acmetpm.webserver.apache.ApacheConfigManager;
+import gov.dot.faa.ang.idms.acmetpm.webserver.configs.ApacheConfigRecord;
 
 /**
  * ApacheWebServerBridge
  */
 public final class ApacheWebServerBridge implements WebServerBridge {
-    private static ApacheConfigManager configStackify;
-    private static ArrayList<VirtualHost> vHosts = new ArrayList<>();
+    private static ApacheConfigManager apacheConfigManager;
+    private static ArrayList<ApacheConfigRecord> vHosts = new ArrayList<>();
 
-    public record VirtualHost(
-        Path configFile,
-        String vHostName,
-        boolean sslEnabled,
-        Optional<String> sslCertificateLocation,
-        Optional<String> sslPrivateKeyLocation,
-        Path documentRoot) {}
+    public ApacheWebServerBridge() {
 
+    }
 
-    public static List<VirtualHost> getVhosts(ApacheConfigManager config) throws AcmeTpmException {
-        for (var fileConfig : configStackify.fileConfigs) {
+    @Override
+    public List<ApacheConfigRecord> getConfigRecords() throws AcmeTpmException {
+        apacheConfigManager = new ApacheConfigManager(findApacheConfigRoot());
+        for (var fileConfig : apacheConfigManager.fileConfigs) {
             for (var configNode : fileConfig.configNodes()) {
                 if (configNode.getName().equals("VirtualHost")) {
                     vHosts.add(getVHostConfig(fileConfig.filePath(), configNode));
@@ -36,7 +34,11 @@ public final class ApacheWebServerBridge implements WebServerBridge {
 
     }
 
-    private static VirtualHost getVHostConfig(Path configFilePath, ConfigNode configNode) throws AcmeTpmException {
+    private Path findApacheConfigRoot() throws AcmeTpmException {
+        return Path.of("");
+    }
+
+    private static ApacheConfigRecord getVHostConfig(Path configFilePath, ConfigNode configNode) throws AcmeTpmException {
         if (!configNode.getName().equals("VirtualHost")) {
             throw new AcmeTpmException("Invalid ConfigNode type passed to getVHostConfig: " + configNode.getName());
         }
@@ -59,7 +61,7 @@ public final class ApacheWebServerBridge implements WebServerBridge {
             }
         }
 
-        return new VirtualHost(configFilePath, vHostName, sslEnabled, sslCertLocation, sslKeyLocation, docRoot);
+        return new ApacheConfigRecord(configFilePath, vHostName, sslEnabled, sslCertLocation, sslKeyLocation, docRoot);
     }
 
     public static void PublishChallenge(String siteID, String token, String authorization) throws AcmeTpmException {

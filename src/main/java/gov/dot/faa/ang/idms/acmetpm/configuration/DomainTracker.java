@@ -1,4 +1,4 @@
-package gov.dot.faa.ang.idms.acmetpm.config;
+package gov.dot.faa.ang.idms.acmetpm.configuration;
 
 import module java.base;
 

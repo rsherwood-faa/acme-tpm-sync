@@ -2,15 +2,16 @@ package gov.dot.faa.ang.idms.acmetpm.commands;
 
 import module java.base;
 
+import org.slf4j.LoggerFactory;
+import org.slf4j.Logger;
+
 import gov.dot.faa.ang.idms.acmetpm.Main;
-import gov.dot.faa.ang.idms.acmetpm.commands.mixins.LoggingMixin;
 import picocli.CommandLine.Command;
-import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Parameters;
 
 @Command(name="domain", description="Perform an operation on a managed domain." )
-public class Domain {
-    @Mixin LoggingMixin logger = new LoggingMixin();
+public class Domain implements PostInit {
+    Logger logger = LoggerFactory.getLogger(Domain.class);
 
     @Parameters(description="Space separted list of domains to operate on.")
     private List<String> domains;
