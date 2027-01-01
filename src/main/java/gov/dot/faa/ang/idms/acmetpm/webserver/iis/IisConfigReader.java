@@ -16,6 +16,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 public class IisConfigReader {
     private static final Logger logger = LoggerFactory.getLogger(IisConfigReader.class);
+    private static final int ERROR_BUFFER_SIZE = 1024;
 
     public static List<IISConfigRecord> readConfig() throws AcmeTpmException {
         if(!PlatformHelper.getOS().equals(PlatformHelper.OS.Windows)) {
@@ -34,7 +35,7 @@ public class IisConfigReader {
         try (var arena = Arena.ofConfined()) {
             var lib = SymbolLookup.libraryLookup(tmpDllPath, arena);
 
-            MemorySegment errorBuffer = arena.allocate(1024); // Allocate a buffer for error messages
+            MemorySegment errorBuffer = arena.allocate(ERROR_BUFFER_SIZE); // Allocate a buffer for error messages
 
             // This function builds the configuration buffer and returns its size. If it returns -1, an error occurred.
             var configBufferSizeFunction = Linker.nativeLinker().downcallHandle(
@@ -42,7 +43,7 @@ public class IisConfigReader {
                 FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT)
             );
 
-            int configBufferSize = (int) configBufferSizeFunction.invoke(errorBuffer, 1024);
+            int configBufferSize = (int) configBufferSizeFunction.invoke(errorBuffer, ERROR_BUFFER_SIZE);
 
             if (configBufferSize == -1) {
                 String errorDetails = errorBuffer.getString(0, StandardCharsets.UTF_8);
@@ -59,7 +60,7 @@ public class IisConfigReader {
 
             MemorySegment configBuffer = arena.allocate(configBufferSize);
 
-            int returnCode = (int) configBufferFunction.invoke(configBuffer, configBufferSize, errorBuffer, 1024);                
+            int returnCode = (int) configBufferFunction.invoke(configBuffer, configBufferSize, errorBuffer, ERROR_BUFFER_SIZE);                
             
             if (returnCode != 0) {
                 String errorDetails = errorBuffer.getString(0, StandardCharsets.UTF_8);
